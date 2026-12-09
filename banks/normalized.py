@@ -1,6 +1,7 @@
 from datetime import datetime
 from decimal import Decimal
-from normalizer.base import BankStatementParser, TransactionRecord, SubTransactionRecord
+from normalizer.base import BankStatementParser, PARSE_ERRORS, SubTransactionRecord
+from normalizer.exceptions import FormatError
 from normalizer.registry import BankRegistry
 
 class NormalizedParser(BankStatementParser):
@@ -8,22 +9,30 @@ class NormalizedParser(BankStatementParser):
 
   delimiter = "\t"
   has_header = True
+  # Columns written by normalizer/writers.py::write_statement.
+  required_columns = (
+    "bank", "transaction_date", "description", "amount",
+    "category", "member_name", "key",
+  )
 
   def parse_rows(self, rows):
-    records_by_ref: dict[str, list[list[str]]] = {}
+    self.skipped = []
+    records_by_ref: dict[str, list[dict]] = {}
+
+    # Group rows by key. A normalized file can hold several rows for one key
+    # (split transactions), so their amounts are summed below.
+    for number, row in enumerate(rows, start=1):
+      try:
+        self._ensure_columns(row, number)
+        datetime.strptime(row["transaction_date"], "%Y-%m-%d")
+        Decimal(row["amount"])
+      except FormatError:
+        raise
+      except PARSE_ERRORS as exc:
+        raise self.format_error(exc, number) from exc
+      records_by_ref.setdefault(row["key"], []).append(row)
+
     records = []
-    
-    for row in rows:
-      date = datetime.strptime(
-          row["transaction_date"], "%Y-%m-%d"
-        ).date()
-      key = row.get("key") if "key" in row else TransactionRecord.generate_key(row.get("bank"), date, row.get("description"), Decimal(row.get("amount")))
-
-      if key is not None and key in records_by_ref:
-        records_by_ref.get(key).append(row)
-      else:
-        records_by_ref[key] = list([row])
-
     for value in records_by_ref.values():
       first = value[0]
       amount = sum(Decimal(entry["amount"]) for entry in value)
@@ -38,7 +47,7 @@ class NormalizedParser(BankStatementParser):
         key=first["key"],
         member_name=first["member_name"],
         records=[SubTransactionRecord(Decimal(entry["amount"]), entry["category"], entry) for entry in value],
-        raw=row,
+        raw=first,
       )
       self.validate(record)
       records.append(record)

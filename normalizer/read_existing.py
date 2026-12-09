@@ -11,5 +11,8 @@ def load_existing_records(path: Path) -> dict[str, TransactionRecord]:
     reader = DelimitedFileReader(path, parser.delimiter, has_header=True)
     rows = reader.read()
 
-    records = parser.parse_rows(rows)
+    records = parser.parse_rows([
+        row for row in rows
+        if any(str(value).strip() for value in row.values())
+    ])
     return {r.key: r for r in records}
