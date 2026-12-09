@@ -1,0 +1,4 @@
+bank	transaction_date	description	amount	category	member_name	key
+wells_fargo	2026-01-05	SAFEWAY #1234	-42.10	Groceries		6630b8d77e1a64aad28305e24ccb300192a5b1b294f38c3ef23b528a91966251
+wells_fargo	2026-01-06	PAYROLL ACME CORP	2500.00	Income		9cee11b698e0f0045db166d32591c5924f6b68221d11c2cbb90abe8c81d83def
+wells_fargo	2026-01-09	NETFLIX.COM	-15.99	Subscriptions		97e21523363254e8b089f7ea467e85fbee0511369251a427cf4945da6e3c24ba

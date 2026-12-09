@@ -2,9 +2,12 @@ from abc import abstractmethod
 import hashlib
 from dataclasses import dataclass, field
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Iterable, Optional
-from .exceptions import ValidationError
+from .exceptions import FormatError, ValidationError
+
+# Exceptions raised by a malformed row, which parse_rows reports as FormatError.
+PARSE_ERRORS = (KeyError, ValueError, InvalidOperation, ValidationError)
 
 @dataclass
 class TransactionRecord:
@@ -53,17 +56,69 @@ class SubTransactionRecord:
 class BankStatementParser:
   """
   Base class each bank must implement.
+
+  Subclasses declare `required_columns` and implement `parse_row`, which
+  returns a TransactionRecord, or None to skip the row. `parse_rows` wraps
+  per-row errors in FormatError so callers get the bank and row number.
   """
   bank: str | None = None
 
   credit: bool = False
   delimiter: str = ","
   has_header: bool = True
+  required_columns: tuple[str, ...] = ()
+
+  def __init__(self) -> None:
+    # (data row number, reason) for every row that was skipped on the last parse.
+    self.skipped: list[tuple[int, str]] = []
 
   @abstractmethod
-  def parse_rows(self, rows: Iterable[dict | list[str]]) -> list[TransactionRecord]:
+  def parse_row(self, row: dict | list[str]) -> TransactionRecord | None:
     raise NotImplementedError
-  
+
+  def parse_rows(self, rows: Iterable[dict | list[str]]) -> list[TransactionRecord]:
+    self.skipped = []
+    records: list[TransactionRecord] = []
+
+    for number, row in enumerate(rows, start=1):
+      try:
+        self._ensure_columns(row, number)
+        record = self.parse_row(row)
+      except FormatError:
+        raise
+      except PARSE_ERRORS as exc:
+        raise self.format_error(exc, number) from exc
+
+      if record is None:
+        self.skipped.append((number, "row has no usable amount"))
+      else:
+        records.append(record)
+
+    return records
+
+  def format_error(self, exc: Exception, row: int | None) -> FormatError:
+    """Translate a low-level parse exception into a FormatError for this bank."""
+    if isinstance(exc, KeyError):
+      return FormatError(self.bank, f"missing column {exc}", row=row)
+    if isinstance(exc, ValidationError):
+      return FormatError(self.bank, str(exc), row=row)
+    if isinstance(exc, InvalidOperation):
+      return FormatError(self.bank, "invalid amount", row=row)
+    return FormatError(self.bank, f"invalid value ({exc})", row=row)
+
+  def _ensure_columns(self, row: dict | list[str], number: int) -> None:
+    if not self.required_columns or not isinstance(row, dict):
+      return
+    missing = [c for c in self.required_columns if c not in row]
+    if missing:
+      found = ", ".join(repr(k) for k in row)
+      expected = ", ".join(repr(m) for m in missing)
+      raise FormatError(
+        self.bank,
+        f"missing column(s) {expected}; found columns: {found}",
+        row=number,
+      )
+
   def _record(
       self,
       *,

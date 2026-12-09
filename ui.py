@@ -187,7 +187,7 @@ def execute(log: ui.html, status: ui.html, btn: ui.button):
         output_path   = output_dir / "Normalized_Statement.txt"
 
         existing_records             = load_existing_records(output_path)
-        parsed_records, unmapped     = run(
+        parsed_records, unmapped, _  = run(
             state["bank"], input_path, category_path,
             state["credit"], existing_records,
         )
